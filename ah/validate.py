@@ -94,7 +94,7 @@ def record(con, settings: Settings, now: int, log=print) -> int:
         with open(path, "a", encoding="utf-8") as f:
             for r in rows:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    log(f"  记录预测: {len(rows)} 条 → {path.name}" if rows else "  今天的预测已经记录过")
+    log(f"  记录预测: {len(rows)} 条 → {path.name}" if rows else "  没有新的预测需要记录（今天已记录过，或数据还不够）")
     return len(rows)
 
 
