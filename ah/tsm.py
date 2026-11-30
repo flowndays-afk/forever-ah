@@ -153,7 +153,7 @@ def rematerialize(con, settings: Settings) -> None:
 # ---------------------------------------------------------------- polling / backfill
 
 def _save_raw(settings: Settings, sub: str, ts: int, text: str) -> None:
-    """Keep each new snapshot as realm/<slug>/<epoch>.csv.gz (same layout `import_archive` reads)."""
+    """Keep each new snapshot as <region>/realm/<slug>/<epoch>.csv.gz or <region>/region/<epoch>.csv.gz."""
     if not settings.raw["storage"].get("keep_raw", True):
         return
     p = settings.path("storage", "raw_dir") / "tsm" / sub / f"{ts}.csv.gz"
@@ -184,17 +184,31 @@ def _poll_region(settings: Settings, con, region: str, realms: list[str], log) -
         text = fetch(f"/forever/{region}/realm/{slug}/items.csv")
         ts = ingest_realm_csv(con, settings, region, slug, text)
         if ts:
-            _save_raw(settings, f"realm/{slug}", ts, text)
+            _save_raw(settings, f"{region}/realm/{slug}", ts, text)
         log(f"  TSM {region}/{slug}: " + (f"新快照 {dt.datetime.fromtimestamp(ts, dt.timezone.utc):%m-%d %H:%M}Z" if ts else "未更新"))
     text = fetch(f"/forever/{region}/region/items.csv")
     ts = ingest_region_csv(con, region, text)
     if ts:
-        _save_raw(settings, f"region/{region}", ts, text)
+        _save_raw(settings, f"{region}/region", ts, text)
     log(f"  TSM {region} 区域数据: " + (f"新快照 {dt.datetime.fromtimestamp(ts, dt.timezone.utc):%m-%d %H:%M}Z" if ts else "未更新"))
 
 
 def import_archive(settings: Settings, con, root: Path, region: str, log=print) -> None:
-    """Backfill from a folder of saved snapshots: realm/<slug>/<epoch>.csv(.gz), region/<region>/<epoch>.csv(.gz)."""
+    """Backfill from saved snapshots. Two layouts:
+      ours:     <region>/realm/<slug>/<epoch>.csv.gz  and  <region>/region/<epoch>.csv.gz
+      external: realm/<slug>/<epoch>.csv(.gz) and region/<region>/... (single region, given by `region`)
+    """
+    root = Path(root)
+    for sub in sorted(p for p in root.iterdir() if p.is_dir() and (p / "realm").is_dir() and p.name not in ("realm", "region")) \
+            if root.is_dir() else []:
+        n = m = 0
+        for p in sorted((sub / "realm").glob("*/*.csv*")):
+            n += ingest_realm_csv(con, settings, sub.name, p.parent.name, gzip.open(p, "rt").read()) is not None
+        for p in sorted((sub / "region").glob("*.csv*")):
+            m += ingest_region_csv(con, sub.name, gzip.open(p, "rt").read()) is not None
+        log(f"  导入 {sub.name}: {n} 个拍卖行快照、{m} 个区域快照")
+    if not (root / "realm").is_dir():
+        return
     n = 0
     for p in sorted((root / "realm").glob("*/*.csv*")):
         text = gzip.open(p, "rt").read() if p.suffix == ".gz" else p.read_text()

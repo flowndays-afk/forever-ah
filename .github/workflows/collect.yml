@@ -33,6 +33,7 @@ jobs:
             c=$(git rev-list -n 1 HEAD -- data/raw/tsm || true)
             [ -n "$c" ] && git checkout "${c}^" -- data/raw/tsm && git reset -q data/raw/tsm || true
           fi
+          [ -d data/raw/tsm/realm ] && python -m ah migrate-raw data/raw/tsm || true
           find data/raw/tsm -type f 2>/dev/null | wc -l
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }

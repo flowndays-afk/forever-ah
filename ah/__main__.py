@@ -32,7 +32,7 @@ from .db import connect
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m ah", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["probe", "check-items", "poll", "report", "run", "opps", "demo",
-                                        "tsm-import", "tsm-find", "rebuild", "record", "validate", "leadlag"])
+                                        "tsm-import", "tsm-find", "rebuild", "record", "validate", "leadlag", "migrate-raw"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--region", help="tsm-import 时存档的区域（默认取 config [tsm].region）")
     ap.add_argument("--now", help="分析的“当前时间”，ISO 格式；默认为现在（回放历史数据时用）")
@@ -106,6 +106,23 @@ def main(argv=None):
     if a.command in ("record", "run"):
         from . import validate
         validate.record(con, s, now)
+    if a.command == "migrate-raw":
+        # one-off: the first day stored US and EU realm snapshots of the same slug in one folder.
+        # Known US ones (TSM updatedAt 2026-11-30T09:26:15/17Z) go to us/, everything else to eu/.
+        import shutil
+        root = Path(a.args[0] if a.args else "data/raw/tsm")
+        us_ts = {"1796030775", "1796030777"}
+        for p in list(root.glob("realm/*/*.csv*")):
+            reg = "us" if p.name.split(".")[0] in us_ts else "eu"
+            dst = root / reg / "realm" / p.parent.name / p.name
+            dst.parent.mkdir(parents=True, exist_ok=True); shutil.move(p, dst)
+        for p in list(root.glob("region/*/*.csv*")):
+            dst = root / p.parent.name / "region" / p.name
+            dst.parent.mkdir(parents=True, exist_ok=True); shutil.move(p, dst)
+        for d in ("realm", "region"):
+            shutil.rmtree(root / d, ignore_errors=True)
+        print("migrated:", sorted(str(p.relative_to(root)) for p in root.rglob("*.csv.gz")))
+        return
     if a.command == "leadlag":
         from . import leadlag
         sig = leadlag.signals(con, s, now)
