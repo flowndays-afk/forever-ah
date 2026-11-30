@@ -159,7 +159,7 @@ svg text{fill:var(--text-secondary);font-size:11px}
   <div id="leadWrap" style="display:none"><h2>美服领先信号（时间差）</h2>
   <div class="tiles" id="leadTiles"></div>
   <div class="card" style="margin-top:12px"><div id="leadMsg" class="sub" style="margin-bottom:8px"></div><table id="lead"></table>
-    <div class="note">新内容和每周重置在全球同时上线：欧洲是深夜，美国是下午，美服玩家先玩一整晚，价格往往先动。差距 = 美服过去 24 小时涨跌 − 欧服过去 24 小时涨跌；预测 = β × 差距，即欧服接下来 24 小时可能补上的部分。β 用我们自己的历史数据拟合（所有物品合并做最小二乘），数据少时向先验 0.5 收缩。每天欧洲早上 8 点后，信号会记入预测日志，第二天自动验证。</div></div></div>
+    <div class="note">新内容和每周重置在全球同时上线：欧洲是深夜，美国是下午，美服玩家先玩一整晚，价格往往先动。模型：欧服明天的涨跌 = a × 美服过去 24 小时涨跌 + b × 欧服过去 24 小时涨跌。a 是真正的“美服领先”效应，b 是欧服自身的回调（TSM 单次扫描价有噪声，涨多了往往会回落）。两者分开估计，以免把回调误当成领先。a 的 95% 区间按天重抽样计算；“反向对照”用同样方法检验欧服是否“领先”美服，正常应接近 0。每天欧洲早上 8 点后，信号会记入预测日志，第二天自动验证。</div></div></div>
 
   <h2>预测验证</h2>
   <div class="tiles" id="valTiles"></div>
@@ -471,12 +471,12 @@ function renderLead(){
   const eu = (H().name||'');
   $('#leadWrap').style.display='';
   const M = L.model || {};
-  const bt = M.backtest;
+  const bt = M.backtest, f2 = x => x==null? '–' : (x>=0?'+':'')+x.toFixed(2);
   $('#leadTiles').innerHTML = [
-    ['β（欧服补上美服差距的比例）', M.beta==null?'–': M.beta.toFixed(2) + `<div class="k">${M.n? `${M.n} 个历史样本，实测 ${M.beta_hat==null?'–':M.beta_hat.toFixed(2)}`:'还没有历史样本，用先验 0.5'}</div>`],
-    ['历史回测：方向命中', bt? `${Math.round(bt.direction_hit*100)}%<div class="k">${bt.n} 次差距 ≥10% 的信号</div>`:'–'],
-    ['相关系数', M.corr==null?'–':M.corr.toFixed(2)],
-    ['偏差校正', L.bias_correction? pct(Math.exp(L.bias_correction)-1):'–'],
+    ['美服领先系数 a', f2(M.a) + `<div class="k">${M.n? `实测 ${f2(M.a_hat)}${M.a_ci? `，95% 区间 [${f2(M.a_ci[0])}, ${f2(M.a_ci[1])}]`:''}` : '还没有历史样本，用先验 0.5'}</div>`],
+    ['美服领先是否成立', M.n? (M.us_lead_significant? '<span class="pos">显著</span>' : '尚未证实') + `<div class="k">${M.n} 个样本 / ${M.days||0} 天</div>` : '–'],
+    ['欧服自身回调系数 b', f2(M.b) + `<div class="k">负数 = 欧服涨多了第二天会回落</div>`],
+    ['反向对照（欧服“领先”美服）', f2(M.placebo_a) + `<div class="k">应接近 0；和 a 差不多大说明 a 只是噪声</div>`],
   ].map(([k,v])=>`<div class="card tile"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
   if(L.error){ $('#leadMsg').textContent = '计算出错：' + L.error; $('#lead').innerHTML=''; return; }
   if(!h){ $('#leadMsg').textContent = (/\(TSM\)$/.test(eu) && eu.startsWith(D.ref_region.toUpperCase()))
@@ -484,9 +484,9 @@ function renderLead(){
       : '美服数据还不够：需要美服和欧服同一规则集、同一阵营各有至少 24 小时的数据，才能开始计算。'; $('#lead').innerHTML=''; return; }
   const age = t => t? Math.round((NOW-t)/3600)+' 小时前' : '–';
   $('#leadMsg').textContent = `欧服 ${h.slug} ↔ 美服 ${h.slug}。数据新鲜度：美服 ${age(h.us_last)}，欧服 ${age(h.eu_last)}。当前有 ${h.n_signals} 个预测幅度 ≥8% 的信号（下表最多列 40 个）。`;
-  $('#lead').innerHTML = h.rows.length? `<thead><tr><th>物品</th><th>建议</th><th class="num">美服 24h</th><th class="num">欧服 24h</th><th class="num">差距</th><th class="num">预测欧服明天</th><th class="num">扣费后</th><th class="num">欧服现价</th><th class="num">目标价</th><th class="num">估计日成交</th></tr></thead><tbody>` +
+  $('#lead').innerHTML = h.rows.length? `<thead><tr><th>物品</th><th>建议</th><th class="num">美服 24h</th><th class="num">欧服 24h</th><th class="num">美服贡献</th><th class="num">欧服回调贡献</th><th>主要来源</th><th class="num">预测欧服明天</th><th class="num">扣费后</th><th class="num">欧服现价</th><th class="num">目标价</th><th class="num">估计日成交</th></tr></thead><tbody>` +
     h.rows.map(r=>`<tr><td>${esc(r.name)}</td><td><span class="pill ${r.pred>0?'a-buy':'a-sell'}">${esc(r.action)}</span></td>
-      <td class="num">${pct(r.us_change)}</td><td class="num">${pct(r.eu_change)}</td><td class="num">${pct(Math.exp(r.gap)-1)}</td>
+      <td class="num">${pct(r.us_change)}</td><td class="num">${pct(r.eu_change)}</td><td class="num">${pct(r.us_part,1)}</td><td class="num">${pct(r.eu_part,1)}</td><td>${esc(r.driver)}</td>
       <td class="num ${r.pred>0?'pos':'neg'}">${pct(r.pred,1)}</td><td class="num">${pct(r.net,1)}</td><td class="num">${gold(r.eu_price)}</td><td class="num">${gold(r.target)}</td><td class="num">${Math.round(r.daily_volume)}</td></tr>`).join('') + '</tbody>'
     : '<tr><td class="sub">目前没有超过阈值的信号</td></tr>';
 }

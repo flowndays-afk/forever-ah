@@ -110,11 +110,12 @@ def main(argv=None):
         from . import leadlag
         sig = leadlag.signals(con, s, now)
         m = sig["model"]
-        print(f"β={m['beta']:.2f}（先验 {m['prior_beta']}，样本 {m['n']}，实测 {m['beta_hat']}），相关 {m['corr']}，回测 {m['backtest']}")
+        print(f"a(美服领先)={m['a']:.3f} 实测 {m['a_hat']} 区间 {m['a_ci']} 显著={m['us_lead_significant']} | "
+              f"b(欧服回调)={m['b']:.3f} | 反向对照 {m['placebo_a']} | 样本 {m['n']} / {m['days']} 天 | 回测 {m['backtest']}")
         for hid, h in sig["houses"].items():
             print(f"== {h['slug']}  信号 {h['n_signals']} 个")
             for r in h["rows"][:20]:
-                print(f"  {r['name'][:30]:30s} 美 {r['us_change']:+6.1%} 欧 {r['eu_change']:+6.1%} → 预测 {r['pred']:+6.1%} 扣费后 {r['net']:+6.1%}  {r['action']}")
+                print(f"  {r['name'][:30]:30s} 美 {r['us_change']:+6.1%} 欧 {r['eu_change']:+6.1%} → 预测 {r['pred']:+6.1%}（{r['driver']}）扣费后 {r['net']:+6.1%}  {r['action']}")
         return
     if a.command == "validate":
         from . import validate

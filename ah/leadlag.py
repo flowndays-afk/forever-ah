@@ -5,13 +5,10 @@ the US. US players get a full evening of play before most EU players log in, so 
 react first. Assuming both player bases behave alike, the part of the US move that EU hasn't
 mirrored yet is a forecast for EU's next day.
 
-Signal (computed for every liquid item that exists on both sides, same ruleset-faction):
-    gap  = log(US_now / US_24h_ago) − log(EU_now / EU_24h_ago)
-    pred = β · gap          (expected EU log-change over the next 24 h)
-
-β is fitted on our own history (pooled least squares through the origin over all items and days,
-reference time 07:00 UTC = 08:00 CET, i.e. after the US evening) and shrunk toward a prior of 0.5
-until there are enough observations. A backtest of past signals is reported alongside.
+Model (every liquid item present on both sides, same ruleset-faction):
+    EU next-24h log-change = a · US past-24h log-change + b · EU past-24h log-change
+`a` is the US-lead effect (prior 0.5, data takes over as it accumulates); `b` is EU's own reversal,
+kept separate so mean reversion isn't mistaken for a lead. Reference time 07:00 UTC = 08:00 CET.
 Signals are also logged in the prediction log (kind "us_lead") and get the same after-the-fact
 validation / bias correction as event predictions.
 """
@@ -89,11 +86,30 @@ def _gap(us, eu, t) -> tuple[float, float, float] | None:
     return ru - re_, ru, re_
 
 
-def fit(con, settings: Settings, now: int, days: int = 45, min_spd: float = 50, min_price: int = 500) -> dict:
-    """Walk over past reference times, collect (gap, EU next-24h change) pairs, fit β, backtest."""
+def _ols2(rows: list[tuple[float, float, float]]) -> tuple[float, float] | None:
+    """y = a·x1 + b·x2 (no intercept)."""
+    s11 = sum(x1 * x1 for x1, _, _ in rows); s22 = sum(x2 * x2 for _, x2, _ in rows)
+    s12 = sum(x1 * x2 for x1, x2, _ in rows)
+    s1y = sum(x1 * y for x1, _, y in rows); s2y = sum(x2 * y for _, x2, y in rows)
+    det = s11 * s22 - s12 * s12
+    if abs(det) < 1e-12:
+        return None
+    return (s1y * s22 - s2y * s12) / det, (s2y * s11 - s1y * s12) / det
+
+
+def fit(con, settings: Settings, now: int, days: int = 45, min_spd: float = 50, min_price: int = 500,
+        boot: int = 200) -> dict:
+    """Fit  EU_next = a·US_24h + b·EU_24h  on past reference times.
+
+    `a` is the genuine "US leads" effect; `b` captures EU's own reversal (TSM's `recent` is a noisy
+    single-scan value, so a jump tends to partly undo itself). Keeping them apart matters: a model on
+    the gap (US − EU) alone would happily sell mean reversion as a US lead. A placebo (does EU "lead"
+    the US by the same measure?) and a day-clustered bootstrap interval for `a` are reported.
+    """
+    import random
     c = _cfg(settings)
     liquid = _liquid(con, c["eu"], min_spd, min_price)
-    xs, ys = [], []
+    obs: list[tuple[dt.date, float, float, float, float]] = []   # day, rUS, rEU, yEU, yUS
     for p in pairs(con, settings):
         us_s = _series(con, p["us"], now - (days + 2) * DAY, now)
         eu_s = _series(con, p["eu"], now - (days + 2) * DAY, now)
@@ -104,30 +120,45 @@ def fit(con, settings: Settings, now: int, days: int = 45, min_spd: float = 50, 
             if t + DAY > now:
                 break
             for iid in liquid:
-                g = _gap(us_s.get(iid), eu_s.get(iid), t)
-                e2 = _at(eu_s.get(iid), t + DAY)
-                e1 = _at(eu_s.get(iid), t)
-                if g and e2 and e1 and abs(g[0]) < 1.5:
-                    xs.append(g[0])
-                    ys.append(math.log(e2 / e1))
-    n = len(xs)
-    sxx = sum(x * x for x in xs)
-    beta_hat = sum(x * y for x, y in zip(xs, ys)) / sxx if sxx > 0 else None
-    beta = ((PRIOR_BETA * PRIOR_N + beta_hat * n) / (PRIOR_N + n)) if beta_hat is not None else PRIOR_BETA
-    # backtest: big gaps only
-    sig = [(x, y) for x, y in zip(xs, ys) if abs(x) >= 0.10]
+                u = us_s.get(iid); e = eu_s.get(iid)
+                v = [_at(u, t), _at(u, t - DAY), _at(e, t), _at(e, t - DAY), _at(e, t + DAY), _at(u, t + DAY)]
+                if None in v:
+                    continue
+                r = (math.log(v[0] / v[1]), math.log(v[2] / v[3]), math.log(v[4] / v[2]), math.log(v[5] / v[0]))
+                if max(abs(x) for x in r) < 1.5:
+                    obs.append((d,) + r)
+    n = len(obs)
+    est = _ols2([(o[1], o[2], o[3]) for o in obs]) if n >= 30 else None
+    placebo = _ols2([(o[2], o[1], o[4]) for o in obs]) if n >= 30 else None
+    a_hat, b_hat = est if est else (None, None)
+    a = ((PRIOR_BETA * PRIOR_N + a_hat * n) / (PRIOR_N + n)) if a_hat is not None else PRIOR_BETA
+    b = (b_hat * n / (PRIOR_N + n)) if b_hat is not None else 0.0
+    ci = None
+    days_seen = sorted({o[0] for o in obs})
+    if est and len(days_seen) >= 5:
+        rnd = random.Random(0)
+        by = defaultdict(list)
+        for o in obs:
+            by[o[0]].append((o[1], o[2], o[3]))
+        vals = []
+        for _ in range(boot):
+            r = _ols2([x for d in (rnd.choice(days_seen) for _ in days_seen) for x in by[d]])
+            if r:
+                vals.append(r[0])
+        vals.sort()
+        ci = [vals[int(0.025 * len(vals))], vals[int(0.975 * len(vals)) - 1]]
     bt = None
+    sig = [o for o in obs if abs(a * o[1] + b * o[2]) >= 0.08]
     if sig:
-        same = [(y > 0) == (x > 0) for x, y in sig]
-        follow = [y / x for x, y in sig]  # fraction of the gap EU actually closed next day
-        bt = {"n": len(sig), "direction_hit": statistics.mean(same), "median_follow": statistics.median(follow),
-              "avg_eu_move_up": statistics.mean([y for x, y in sig if x > 0]) if any(x > 0 for x, _ in sig) else None,
-              "avg_eu_move_down": statistics.mean([y for x, y in sig if x < 0]) if any(x < 0 for x, _ in sig) else None}
-    corr = None
-    if n >= 10 and statistics.pstdev(xs) > 0 and statistics.pstdev(ys) > 0:
-        corr = statistics.correlation(xs, ys)
-    return {"n": n, "beta_hat": beta_hat, "beta": beta, "prior_beta": PRIOR_BETA, "prior_n": PRIOR_N,
-            "corr": corr, "backtest": bt}
+        bt = {"n": len(sig), "direction_hit": statistics.mean((o[3] > 0) == (a * o[1] + b * o[2] > 0) for o in sig)}
+    # "US leads" only if a is clearly positive AND clearly bigger than the placebo (EU "leading" US by the
+    # same measure) — otherwise it's just both markets drifting together
+    significant = bool(ci and placebo and ci[0] > max(0.0, placebo[0]))
+    return {"n": n, "days": len(days_seen), "a": a, "a_hat": a_hat, "a_ci": ci, "b": b, "b_hat": b_hat,
+            "placebo_a": placebo[0] if placebo else None, "prior_a": PRIOR_BETA, "prior_n": PRIOR_N,
+            "us_lead_significant": significant, "backtest": bt,
+            # kept for older callers / dashboard
+            "beta": a, "beta_hat": a_hat, "corr": None}
 
 
 def signals(con, settings: Settings, now: int, min_spd: float = 100, min_price: int = 1000,
@@ -137,7 +168,7 @@ def signals(con, settings: Settings, now: int, min_spd: float = 100, min_price: 
     c = _cfg(settings)
     cut = settings.pricing.get("ah_cut", 0.05)
     model = fit(con, settings, now)
-    beta = model["beta"]
+    a, b = model["a"], model["b"]
     corr = corrections_for(settings, 0, now, con=con).get("us_lead:daily")
     bias = corr["bias"] if corr else 0.0
     liquid = _liquid(con, c["eu"], min_spd, min_price)
@@ -155,7 +186,8 @@ def signals(con, settings: Settings, now: int, min_spd: float = 100, min_price: 
             if not gp:
                 continue
             gap, ru, re_ = gp
-            pred = beta * gap + bias
+            us_part, eu_part = a * ru, b * re_
+            pred = us_part + eu_part + bias
             eu_now = _at(eu_s.get(iid), now)
             if pred > 0:
                 action = "今天在欧服买，明天卖" if math.exp(pred) * (1 - cut) - 1 >= threshold else None
@@ -166,6 +198,8 @@ def signals(con, settings: Settings, now: int, min_spd: float = 100, min_price: 
             if not action:
                 continue
             rows.append({"item_id": iid, "name": names.get(iid, str(iid)), "us_change": math.exp(ru) - 1,
+                         "us_part": math.exp(us_part) - 1, "eu_part": math.exp(eu_part) - 1,
+                         "driver": "美服领先" if abs(us_part) >= abs(eu_part) else "欧服回调",
                          "eu_change": math.exp(re_) - 1, "gap": gap, "pred": math.exp(pred) - 1, "net": net,
                          "eu_price": eu_now, "target": eu_now * math.exp(pred), "action": action,
                          "daily_volume": (g["sold_per_day"] or 0) * share, "sale_rate": g["sale_rate"]})
