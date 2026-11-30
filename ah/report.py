@@ -61,10 +61,12 @@ def build_payload(con, settings: Settings, now: int) -> dict:
                              "cheapest": cols[vals.index(min(ok))]["name"]})
         compare = {"cols": cols, "rows": sorted(rows, key=lambda r: -r["gap"])}
     from . import leadlag as L
-    try:
-        lead = L.signals(con, settings, now)
-    except Exception as e:  # never let an analysis module break the dashboard
-        lead = {"error": str(e), "houses": {}, "model": None}
+    lead = None
+    if settings.raw.get("leadlag", {}).get("enabled", True):
+        try:
+            lead = L.signals(con, settings, now)
+        except Exception as e:  # never let an analysis module break the dashboard
+            lead = {"error": str(e), "houses": {}, "model": None}
     from . import validate as V
     val = V.summary(con, settings, now)
     val["groups"] = val["groups"][:80]
@@ -466,7 +468,7 @@ function renderValidation(){
 }
 renderValidation();
 function renderLead(){
-  const L = D.lead; if(!L || !D.ref_region){ $('#leadWrap').style.display='none'; return; }
+  const L = D.lead; if(!L || !D.ref_region || !L.houses){ $('#leadWrap').style.display='none'; return; }
   const h = L.houses && L.houses[house];
   const eu = (H().name||'');
   $('#leadWrap').style.display='';

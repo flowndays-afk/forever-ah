@@ -78,7 +78,8 @@ def record(con, settings: Settings, now: int, log=print) -> int:
     # lead-lag signals: once a day, after the US evening (see leadlag.REF_HOUR_UTC)
     from . import leadlag
     hour = dt.datetime.fromtimestamp(now, dt.timezone.utc).hour
-    if hour >= leadlag.REF_HOUR_UTC and not any(r.get("kind") == "us_lead" for r in existing):
+    if (settings.raw.get("leadlag", {}).get("enabled", True) and hour >= leadlag.REF_HOUR_UTC
+            and not any(r.get("kind") == "us_lead" for r in existing)):
         sig = leadlag.signals(con, settings, now)
         if any(h["rows"] for h in sig["houses"].values()) or sig["houses"]:
             names = {h["house_id"]: h["name"] for h in A.houses(con)}

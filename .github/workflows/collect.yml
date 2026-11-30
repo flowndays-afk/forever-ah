@@ -19,6 +19,21 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 50 }
+      # TSM 原始数据存在 Actions 缓存里，不进公开仓库（TSM 的数据不应被批量转发）。
+      # 每次运行恢复最新的缓存，结束时另存一份新的；缓存只有本仓库的工作流能读取。
+      - uses: actions/cache@v4
+        with:
+          path: data/raw/tsm
+          key: tsm-raw-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: tsm-raw-
+      - name: Bootstrap cache from git history (one-time, after raw data was removed from the repo)
+        run: |
+          if [ ! -d data/raw/tsm ]; then
+            c=$(git rev-list -n 1 HEAD -- data/raw/tsm || true)
+            [ -n "$c" ] && git checkout "${c}^" -- data/raw/tsm && git reset -q data/raw/tsm || true
+          fi
+          find data/raw/tsm -type f 2>/dev/null | wc -l
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - name: Poll TSM and rebuild
@@ -28,11 +43,11 @@ jobs:
           python -m ah poll --db /tmp/ah.sqlite
           python -m ah record --db /tmp/ah.sqlite
           python -m ah report --db /tmp/ah.sqlite --out site/index.html
-      - name: Commit new snapshots
+      - name: Commit prediction log (our own derived data only)
         run: |
           git config user.name "collector"; git config user.email "collector@users.noreply.github.com"
-          git add -f data/raw/tsm data/predictions || true
-          git diff --cached --quiet || (git commit -m "TSM snapshot / predictions $(date -u +%FT%TZ)" && git pull --rebase -q && git push)
+          git add -f data/predictions || true
+          git diff --cached --quiet || (git commit -m "Predictions $(date -u +%FT%TZ)" && git pull --rebase -q && git push)
       - uses: actions/upload-pages-artifact@v4
         with: { path: site }
 

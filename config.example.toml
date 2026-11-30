@@ -15,6 +15,11 @@ realms = ["pvp-alliance", "pvp-horde"]
 # 时间差分析的参考区域：同时采集美服同名拍卖行，用美服先动的价格预测欧服第二天（留空则关闭）
 reference_region = "us"
 reference_realms = ["pvp-alliance", "pvp-horde"]
+
+[leadlag]
+# 美服领先信号（时间差）。11/21–29 的回测没有发现美服领先效应（见 README），先关闭：
+# 美服数据照常采集，仪表盘和每日预测里不再出现这类信号。12/9 开团后可以用 `python -m ah leadlag` 重新检验。
+enabled = false
 # TSM 只给全区（所有规则集+阵营）的日均售出；乘以这个比例粗略估计你这个拍卖行的成交量
 volume_share = 0.25
 # recent 偏离 TSM 市场价超过这个倍数时，视为个别异常挂单造成的尖刺，改用市场价
