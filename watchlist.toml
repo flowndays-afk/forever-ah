@@ -1,0 +1,176 @@
+# 关注列表。以下 ID 已对照 TSM 的 Forever 公开数据核实过（2026-11-30）。
+# 用 `python -m ah tsm-find <关键词>` 可以在 TSM 数据里按名称搜物品 ID。
+# tags 用于和 events.toml 中的事件做关联映射。
+
+[[item]]
+id = 13446
+name = "Major Healing Potion"
+tags = ["raid_consumables", "pvp_consumables"]
+
+[[item]]
+id = 13444
+name = "Major Mana Potion"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 13510
+name = "Flask of the Titans"
+tags = ["raid_consumables", "raid_flasks"]
+
+[[item]]
+id = 13452
+name = "Elixir of the Mongoose"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 13454
+name = "Greater Arcane Elixir"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 13457
+name = "Greater Fire Protection Potion"
+tags = ["raid_consumables", "fire_resist"]
+
+[[item]]
+id = 5634
+name = "Free Action Potion"
+tags = ["raid_consumables", "pvp_consumables"]
+
+[[item]]
+id = 14530
+name = "Heavy Runecloth Bandage"
+tags = ["pvp_consumables"]
+
+[[item]]
+id = 13468
+name = "Black Lotus"
+tags = ["raid_flasks", "herbs"]
+
+[[item]]
+id = 12360
+name = "Arcanite Bar"
+tags = ["crafting_mats"]
+
+[[item]]
+id = 14047
+name = "Runecloth"
+tags = ["crafting_mats", "cloth"]
+
+# 暗月马戏团兑换物
+[[item]]
+id = 5134
+name = "Small Furry Paw"
+tags = ["dmf_turnin"]
+
+[[item]]
+id = 11407
+name = "Torn Bear Pelt"
+tags = ["dmf_turnin"]
+
+[[item]]
+id = 4582
+name = "Soft Bushy Tail"
+tags = ["dmf_turnin"]
+
+[[item]]
+id = 5117
+name = "Vibrant Plume"
+tags = ["dmf_turnin"]
+
+[[item]]
+id = 11404
+name = "Evil Bat Eye"
+tags = ["dmf_turnin"]
+
+[[item]]
+id = 19933
+name = "Glowing Scorpid Blood"
+tags = ["dmf_turnin"]
+
+[[item]]
+id = 11590
+name = "Mechanical Repair Kit"
+tags = ["dmf_turnin"]
+
+[[item]]
+id = 15994
+name = "Thorium Widget"
+tags = ["dmf_turnin"]
+
+[[item]]
+id = 9313
+name = "Green Firework"
+tags = ["dmf_turnin", "holiday_fun"]
+
+# 团本相关补充（Forever 新增物品 ID 在 24xxxx–25xxxx）
+
+[[item]]
+id = 13512
+name = "Flask of Supreme Power"
+tags = ["raid_consumables", "raid_flasks"]
+
+[[item]]
+id = 13511
+name = "Flask of Distilled Wisdom"
+tags = ["raid_consumables", "raid_flasks"]
+
+[[item]]
+id = 13443
+name = "Superior Mana Potion"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 9187
+name = "Elixir of Greater Agility"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 9206
+name = "Elixir of Greater Strength"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 12820
+name = "Winterfall Firewater"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 12404
+name = "Dense Sharpening Stone"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 250342
+name = "Lesser Arcane Elixir"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 250340
+name = "Lesser Mageblood Elixir"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 13463
+name = "Dreamfoil"
+tags = ["herbs"]
+
+[[item]]
+id = 13465
+name = "Mountain Silversage"
+tags = ["herbs"]
+
+[[item]]
+id = 13466
+name = "Plaguebloom"
+tags = ["herbs"]
+
+[[item]]
+id = 7068
+name = "Elemental Fire"
+tags = ["fire_resist", "crafting_mats"]
+
+[[item]]
+id = 7078
+name = "Essence of Fire"
+tags = ["fire_resist", "crafting_mats"]

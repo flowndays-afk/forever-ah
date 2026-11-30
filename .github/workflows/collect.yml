@@ -1,0 +1,36 @@
+# 不想自己开机器？把项目推到一个 GitHub 仓库（公开仓库 Actions 分钟数不限），这个工作流会：
+#   每 30 分钟拉一次 TSM 免费数据 → 把新快照(csv.gz)提交回仓库 → 重建仪表盘 → 发布到 GitHub Pages
+# 仓库 Settings → Pages → Source 选 "GitHub Actions"。注意：GitHub 的定时任务高峰期可能延迟十几分钟，
+# 对每 3–12 小时才更新一次的 TSM 数据没有影响。
+name: collect
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency: collect
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Poll TSM and rebuild
+        run: |
+          [ -f config.toml ] || cp config.example.toml config.toml
+          python -m ah tsm-import data/raw/tsm --db /tmp/ah.sqlite || true
+          python -m ah poll --db /tmp/ah.sqlite
+          python -m ah report --db /tmp/ah.sqlite --out site/index.html
+      - name: Commit new snapshots
+        run: |
+          git config user.name "collector"; git config user.email "collector@users.noreply.github.com"
+          git add -f data/raw/tsm || true
+          git diff --cached --quiet || (git commit -m "TSM snapshot $(date -u +%FT%TZ)" && git push)
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - uses: actions/deploy-pages@v4

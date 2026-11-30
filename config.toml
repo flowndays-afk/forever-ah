@@ -1,0 +1,58 @@
+# 复制为 config.toml 后修改。
+# BLIZZARD_CLIENT_ID / BLIZZARD_CLIENT_SECRET 从环境变量读取，不要写进这个文件。
+
+[data]
+# tsm      = 只用 TSM 免费公开数据（不需要任何账号/key；每 3–12 小时一个价格点）
+# blizzard = 只用暴雪 API（需要 key；每小时一个点，自己推断成交）
+# both     = 两者都拉，仪表盘里各自是一个“拍卖行”
+source = "tsm"
+
+[tsm]
+region = "eu"
+# 拍卖行 = 规则集-阵营，例如 normal-alliance / normal-horde / pvp-alliance / pvp-horde
+# （normal-alliance 已确认存在；其他名字按同样规则推测，先用 `python -m ah poll` 试一下）
+realms = ["normal-alliance"]
+# TSM 只给全区（所有规则集+阵营）的日均售出；乘以这个比例粗略估计你这个拍卖行的成交量
+volume_share = 0.25
+# recent 偏离 TSM 市场价超过这个倍数时，视为个别异常挂单造成的尖刺，改用市场价
+spike_ratio = 2.5
+
+[api]
+region = "eu"                 # eu / us / kr / tw
+locale = "en_GB"
+# Forever 的命名空间目前没有官方文档，以下是社区实测可用的值，暴雪改名时只需改这里
+static_namespace  = "static-forever-{region}"
+dynamic_namespace = "dynamic-forever-{region}"
+# 规则集：各规则集下的拍卖行完全相同，任选一个即可（1 = PvP, 2 = Normal ...）
+ruleset_id = 2
+auction_index_path = "/data/wow/ruleset/{ruleset}/auctions/"        # 末尾斜杠必须保留
+auction_house_path = "/data/wow/ruleset/{ruleset}/auctions/{house}"
+commodities_path   = ""   # 若某个拍卖行的可堆叠商品要单独请求，填例如 "/data/wow/ruleset/{ruleset}/auctions/{house}/commodities"
+
+[houses]
+# 只轮询名称中包含这些关键词的拍卖行（不区分大小写）。留空 = 全部。
+# 先运行 `python -m ah probe` 查看实际有哪些拍卖行。
+include = []
+
+[storage]
+db_path = "data/ah.sqlite"
+keep_raw = true               # 是否把每小时的原始 JSON 以 gzip 格式存档到 data/raw/，便于以后重新分析
+raw_dir = "data/raw"
+
+[pricing]
+mad_k = 3.0                   # 对数价格偏离中位数超过 k×MAD 的挂单视为异常
+cheap_lone_ratio = 0.5        # 低于 0.5×中位数的低价单：只有在其累计数量不足总量 cheap_lone_share 时才剔除
+cheap_lone_share = 0.02
+market_share = 0.15           # market_ask = 剔除异常后，最便宜的 15% 存量的加权均价
+max_gap_hours = 2.5           # 两次快照间隔超过此值时，不做成交推断
+min_trades_for_price = 3      # 一小时内推断出的成交笔数少于此值时，用 market_ask 作为当小时价格
+ah_cut = 0.05                 # 拍卖行手续费
+
+[analysis]
+horizon_days = 30             # 考察未来多少天内的事件
+min_daily_volume = 5          # 日均推断成交量低于此值的物品不给出投资建议
+max_volume_share = 0.2        # 建议囤货量不超过日均成交量 × 卖出窗口天数 × 此比例
+
+[report]
+out_path = "out/dashboard.html"
+tz_offset_hours = 1           # 日内时段规律按当地时间统计（瑞士冬令时 +1，夏令时改 +2）

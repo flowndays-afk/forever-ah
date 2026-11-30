@@ -1,0 +1,108 @@
+# 事件日历 + 事件→物品标签 的先验映射。
+# confidence: confirmed = 有官方或多方来源确认；estimated = 按规律推算，记得对照游戏内日历校正。
+# 时间按服务器（欧服 CET）日期理解，精确到天即可。
+
+[[event]]
+id = "raid-unlock-2026-12"
+name = "团本开放：Barrow Deeps(10) / Hyjal Summit(20) / Onyxia's Lair(40)"
+kind = "raid_unlock"
+start = "2026-12-09"
+end = "2026-12-16"          # 开放后第一周视为“事件期”
+confidence = "confirmed"     # 官方路线图写的是 12 月 9 日；欧服可能因时区晚一天，请以游戏内为准
+notes = "Onyxia 需要 Drakefire Amulet 才能进入"
+
+[[event]]
+id = "dmf-2026-11"
+name = "暗月马戏团 · 艾尔文森林"
+kind = "darkmoon"
+start = "2026-11-09"
+end = "2026-11-15"
+confidence = "confirmed"
+
+[[event]]
+id = "dmf-2026-12"
+name = "暗月马戏团 · 莫高雷"
+kind = "darkmoon"
+start = "2026-12-07"
+end = "2026-12-13"
+confidence = "confirmed"
+
+[[event]]
+id = "winter-veil-2026"
+name = "冬幕节"
+kind = "holiday"
+start = "2026-12-16"
+end = "2027-01-02"
+confidence = "estimated"     # 按经典服惯例推算，Forever 尚未公布
+
+# 战场周末：Forever 的战场日历尚未公开，确认后按下面的格式添加，例如：
+# [[event]]
+# id = "bg-weekend-2026-12-11"
+# name = "战场假日 · 战歌峡谷"
+# kind = "bg_weekend"
+# start = "2026-12-11"
+# end = "2026-12-14"
+# confidence = "estimated"
+
+# ---------- 周期规则：自动生成未来的事件 ----------
+[[recurring]]
+kind = "darkmoon"
+name = "暗月马戏团（推算）"
+rule = "monday_after_first_saturday"   # 社区总结的规律，与 11/9、12/7 两次一致
+duration_days = 7
+from = "2027-01-01"
+until = "2027-06-30"
+confidence = "estimated"
+
+# ---------- 先验映射：某类事件会如何影响带某个标签的物品 ----------
+# direction: up / down；prior_pct: 没有历史数据时假设的涨跌幅
+# lead_days: 事件开始前多少天开始起涨（建议在这之前买入）；lag_days: 事件开始后多少天内适合卖出
+# 一旦数据库里积累了同类事件的实际表现，分析会改用实测值，先验只作兜底。
+
+[impact.raid_unlock.raid_consumables]
+direction = "up"
+prior_pct = 0.25
+lead_days = 7
+lag_days = 7
+
+[impact.raid_unlock.raid_flasks]
+direction = "up"
+prior_pct = 0.30
+lead_days = 7
+lag_days = 7
+
+[impact.raid_unlock.fire_resist]
+direction = "up"
+prior_pct = 0.40
+lead_days = 5
+lag_days = 10
+
+[impact.raid_unlock.herbs]
+direction = "up"
+prior_pct = 0.20
+lead_days = 7
+lag_days = 7
+
+[impact.raid_unlock.crafting_mats]
+direction = "up"
+prior_pct = 0.10
+lead_days = 5
+lag_days = 10
+
+[impact.darkmoon.dmf_turnin]
+direction = "up"
+prior_pct = 0.30
+lead_days = 5
+lag_days = 3
+
+[impact.holiday.holiday_fun]
+direction = "up"
+prior_pct = 0.15
+lead_days = 3
+lag_days = 7
+
+[impact.bg_weekend.pvp_consumables]
+direction = "up"
+prior_pct = 0.10
+lead_days = 2
+lag_days = 2
