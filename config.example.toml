@@ -38,6 +38,7 @@ include = []
 db_path = "data/ah.sqlite"
 keep_raw = true               # 是否把每小时的原始 JSON 以 gzip 格式存档到 data/raw/，便于以后重新分析
 raw_dir = "data/raw"
+pred_dir = "data/predictions"   # 每日建议存档，用于事后验证（预测验证）
 
 [pricing]
 mad_k = 3.0                   # 对数价格偏离中位数超过 k×MAD 的挂单视为异常

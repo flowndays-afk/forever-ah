@@ -144,6 +144,16 @@ def get_intraday_spreads(house_id: int | None = None, only_stable: bool = True) 
 
 
 @mcp.tool()
+def get_validation() -> dict:
+    """How accurate past recommendations were (after their sell windows ended) and the bias corrections now applied."""
+    from ah import validate
+    con = _con()
+    v = validate.summary(con, S, _now(con))
+    v["groups"] = v["groups"][:50]
+    return v
+
+
+@mcp.tool()
 def poll_now() -> str:
     """Fetch fresh auction snapshots from Blizzard now (needs BLIZZARD_CLIENT_ID/SECRET)."""
     from ah.ingest import poll

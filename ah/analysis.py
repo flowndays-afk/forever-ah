@@ -158,7 +158,8 @@ def correlation_map(con, settings: Settings, house: int, now: int) -> dict:
     first = con.execute("SELECT MIN(ts) FROM item_hourly WHERE house_id=?", (house,)).fetchone()[0] or now
     days_by_item = {w.id: daily(con, house, w.id, first, now) for w in settings.watchlist}
     cells = []
-    learned: dict[tuple[str, str], list[float]] = defaultdict(list)
+    learned: dict[tuple[str, str], dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    priors: dict[tuple[str, str], float] = {}
     for ev in events:
         if ev.start > today + dt.timedelta(days=settings.analysis.get("horizon_days", 30)) or ev.end < _date(first):
             continue
@@ -169,7 +170,8 @@ def correlation_map(con, settings: Settings, house: int, now: int) -> dict:
             if ev.start + dt.timedelta(days=lag) <= today:  # window complete
                 realized = event_study(days_by_item[w.id], ev, lead, lag)
             if m and realized:
-                learned[(ev.kind, m[0])].append(realized["impact"])
+                learned[(ev.kind, m[0])][ev.id].append(realized["impact"])
+                priors[(ev.kind, m[0])] = m[1].prior_pct if m[1].direction == "up" else -m[1].prior_pct
             discovered = (not m) and realized is not None and abs(realized["impact"]) >= 0.15
             if m or discovered:
                 cells.append({"event": ev.id, "item": w.id, "tag": m[0] if m else None,
@@ -180,7 +182,17 @@ def correlation_map(con, settings: Settings, house: int, now: int) -> dict:
                               "source": "mapped" if m else "discovered"})
     return {"events": [e.to_dict() for e in events if any(c["event"] == e.id for c in cells)],
             "cells": cells,
-            "learned": {f"{k}:{t}": statistics.mean(v) for (k, t), v in learned.items()}}
+            "learned": {f"{k}:{t}": shrink(priors[(k, t)], [statistics.mean(v) for v in evs.values()])
+                        for (k, t), evs in learned.items()},
+            "learned_n": {f"{k}:{t}": len(evs) for (k, t), evs in learned.items()}}
+
+
+PRIOR_WEIGHT = 2.0  # the prior counts as this many past events
+
+
+def shrink(prior: float, observations: list[float], k: float = PRIOR_WEIGHT) -> float:
+    """Bayesian-style average: with 0 observations -> prior; with many -> their mean."""
+    return (prior * k + sum(observations)) / (k + len(observations))
 
 
 # ---------------------------------------------------------------- opportunities
@@ -200,7 +212,7 @@ def project(level: float, slope_per_day: float, days_ahead: float) -> float:
     return level * math.exp(slope_per_day * TREND_TAU * (1 - math.exp(-days_ahead / TREND_TAU)))
 
 
-def opportunities(con, settings: Settings, house: int, now: int) -> list[dict]:
+def opportunities(con, settings: Settings, house: int, now: int, with_corrections: bool = True) -> list[dict]:
     cfg, pcfg = settings.analysis, settings.pricing
     cut = pcfg.get("ah_cut", 0.05)
     today = _date(now)
@@ -208,6 +220,8 @@ def opportunities(con, settings: Settings, house: int, now: int) -> list[dict]:
     impacts = load_impacts(settings)
     cmap = correlation_map(con, settings, house, now)
     learned = cmap["learned"]
+    from .validate import corrections_for
+    corrections = corrections_for(settings, house, now, con=con) if with_corrections else {}
     out = []
 
     all_events = load_events(settings)
@@ -259,7 +273,7 @@ def opportunities(con, settings: Settings, house: int, now: int) -> list[dict]:
             buy_by = ev.start - dt.timedelta(days=imp.lead_days)
             key = f"{ev.kind}:{tag}"
             exp = learned.get(key, imp.prior_pct)
-            exp_src = "历史实测" if key in learned else "先验假设"
+            exp_src = f"实测×{cmap['learned_n'][key]}+先验" if key in learned else "先验假设"
             if imp.direction == "down":
                 exp = -abs(exp)
             sell_at = ev.start + dt.timedelta(days=1)
@@ -268,6 +282,10 @@ def opportunities(con, settings: Settings, house: int, now: int) -> list[dict]:
             else:
                 normal_at_event = base
             target = normal_at_event * (1 + exp)
+            corr = corrections.get(key)
+            if corr:  # systematic error measured on past predictions of this kind (see validate.py)
+                target *= math.exp(corr["bias"])
+                exp_src += f"，已校正{math.exp(corr['bias']) - 1:+.0%}"
             ret = target * (1 - cut) / cur - 1
             if today < buy_by:
                 phase = "建仓期"
@@ -285,10 +303,10 @@ def opportunities(con, settings: Settings, house: int, now: int) -> list[dict]:
                 action = "买入（量小）"
             else:
                 action = "不划算"
-            conf = (1.0 if exp_src == "历史实测" else 0.6) * (1.0 if ev.confidence == "confirmed" else 0.8)
+            conf = (min(1.0, 0.6 + 0.2 * cmap["learned_n"].get(key, 0))) * (1.0 if ev.confidence == "confirmed" else 0.8)
             out.append({
                 "item_id": w.id, "item": w.name, "event": ev.name, "event_id": ev.id, "event_start": ev.start.isoformat(),
-                "tag": tag, "phase": phase, "action": action, "buy_by": buy_by.isoformat(),
+                "tag": tag, "kind": ev.kind, "phase": phase, "action": action, "buy_by": buy_by.isoformat(),
                 "sell_window": [max(ev.start - dt.timedelta(days=2), today).isoformat(), sell_end.isoformat()],
                 "price_now": round(cur), "baseline_30d": round(normal_at_event), "premium_now": cur / (base if slope >= 0 else level_now) - 1,
                 "trend_week": trend_week,

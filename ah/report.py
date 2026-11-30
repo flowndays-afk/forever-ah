@@ -60,12 +60,16 @@ def build_payload(con, settings: Settings, now: int) -> dict:
                 rows.append({"id": w.id, "name": names.get(w.id, w.name), "prices": vals, "gap": max(ok) / min(ok) - 1,
                              "cheapest": cols[vals.index(min(ok))]["name"]})
         compare = {"cols": cols, "rows": sorted(rows, key=lambda r: -r["gap"])}
+    from . import validate as V
+    val = V.summary(con, settings, now)
+    val["groups"] = val["groups"][:80]
+    val["next_check"] = V.next_check_date(settings, now)
     today = dt.datetime.fromtimestamp(now, dt.timezone.utc).date()
     evs = [e.to_dict() for e in load_events(settings)
            if today - dt.timedelta(days=30) <= e.end and e.start <= today + dt.timedelta(days=45)]
     return {"now": now, "houses": [{"id": h["house_id"], "name": h["name"]} for h in hs],
             "default_house": next((h["house_id"] for h in hs if settings.raw.get("report", {}).get("default_house_contains", "\0")
-                                   in str(h["name"]).lower()), A.default_house(con)), "per_house": per_house, "events": evs, "compare": compare,
+                                   in str(h["name"]).lower()), A.default_house(con)), "per_house": per_house, "events": evs, "compare": compare, "validation": val,
             "ah_cut": settings.pricing.get("ah_cut", 0.05),
             "tz_offset": settings.raw.get("report", {}).get("tz_offset_hours", 1)}
 
@@ -144,6 +148,15 @@ svg text{fill:var(--text-secondary);font-size:11px}
   <div id="intraWrap" style="display:none"><h2>日内价差（白天买 → 晚上卖，或反过来）</h2>
   <div class="card"><div id="intraMsg" class="sub" style="margin-bottom:8px"></div><table id="intra"></table>
     <div class="note">对每个走量大的物品（全区日售 ≥ 100，单价 ≥ 10s），逐天比较当地白天和晚上的 TSM 最新扫描价，取每天价差的中位数。“稳定”= 扣掉 5% 手续费后仍赚钱、至少 3/4 的天数方向一致、并且至少有 10 天数据。同时比较几百个物品，难免有几个只是巧合；单价低的物品，就算比例高，绝对金额也很小。</div></div></div>
+
+  <h2>预测验证</h2>
+  <div class="tiles" id="valTiles"></div>
+  <div class="card" style="margin-top:12px">
+    <div id="valMsg" class="sub" style="margin-bottom:8px"></div>
+    <table id="valKeys"></table>
+    <div class="note">每天第一次运行时，当天所有建议（包括“不划算”）都会存档到仓库的 data/predictions/。事件卖出窗口结束后，用窗口内的真实中位价（也就是你实际能卖到的价格）逐条打分。同一物品针对同一事件、在不同日期给出的建议高度相关，统计时合并成一条。偏差 = 实际卖价相对预测目标价的平均偏离；校正幅度 = 把偏差向 0 收缩后的值，样本越多越接近真实偏差，之后同类建议的目标价会乘上这个系数。</div>
+  </div>
+  <div class="card" style="margin-top:12px"><table id="valGroups"></table></div>
 
   <h2>事件日历（前后 30–45 天）</h2>
   <div class="card" id="timeline"></div>
@@ -415,6 +428,31 @@ function renderIntra(){
       <td class="num ${r.net>0?'pos':'neg'}">${pct(r.net,1)}</td><td class="num">${gold(r.market_value)}</td><td class="num">${Math.round(r.sold_per_day)}</td><td class="num">${(r.sale_rate??0).toFixed(2)}</td>
       <td>${r.stable?'<span class="pill a-buy">稳定</span>':''}</td></tr>`).join('') + '</tbody>';
 }
+function renderValidation(){
+  const V = D.validation; if(!V) return;
+  const n = x => x==null? '–' : x;
+  $('#valTiles').innerHTML = [
+    ['已记录预测', `${V.n_predictions} 条` + (V.first_prediction? `<div class="k">从 ${V.first_prediction.slice(5)} 开始</div>`:'')],
+    ['待验证', `${V.n_pending} 条` + (V.next_check? `<div class="k">最早 ${V.next_check.slice(5)} 可验证</div>`:'')],
+    ['买入建议命中率', V.buy_hit_rate==null? '–' : `${Math.round(V.buy_hit_rate*100)}%<div class="k">${V.buy_groups} 组买入建议</div>`],
+    ['买入：预测 vs 实际收益', V.buy_pred_return==null? '–' : `${pct(V.buy_pred_return)} → <span class="${V.buy_real_return>=0?'pos':'neg'}">${pct(V.buy_real_return)}</span>`],
+    ['平均绝对误差', V.mae==null? '–' : pct(V.mae).replace('+','')],
+  ].map(([k,v])=>`<div class="card tile"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+  if(!V.n_groups){
+    $('#valMsg').textContent = V.n_predictions? `已经开始记录，第一个事件的卖出窗口结束后（大约 ${V.next_check||'–'}）就会出现第一批验证结果。` : '还没有记录任何预测，下一次运行时会开始记录。';
+    $('#valKeys').innerHTML=''; $('#valGroups').innerHTML=''; return;
+  }
+  $('#valMsg').textContent = `已验证 ${V.n_groups} 组（${V.n_evaluated_rows} 条每日预测）${V.n_missing? `，另有 ${V.n_missing} 条因卖出窗口内缺数据无法验证`:''}。`;
+  $('#valKeys').innerHTML = `<thead><tr><th>事件类型 : 物品类别</th><th class="num">样本组数</th><th class="num">预测平均收益</th><th class="num">实际平均收益</th><th class="num">平均绝对误差</th><th class="num">偏差（实际/目标）</th><th class="num">当前校正幅度</th></tr></thead><tbody>` +
+    V.keys.map(k=>`<tr><td>${esc(k.key)}</td><td class="num">${k.n}</td><td class="num">${pct(k.pred_return)}</td><td class="num ${k.real_return>=0?'pos':'neg'}">${pct(k.real_return)}</td>
+      <td class="num">${pct(k.mae).replace('+','')}</td><td class="num">${pct(Math.exp(k.bias)-1)}</td><td class="num"><b>${pct(Math.exp(k.correction)-1)}</b></td></tr>`).join('') + '</tbody>';
+  $('#valGroups').innerHTML = `<thead><tr><th>首次建议</th><th>拍卖行</th><th>物品</th><th>事件</th><th>最后建议</th><th class="num">预测收益</th><th class="num">实际收益</th><th class="num">目标价</th><th class="num">实际卖价（中位）</th><th>结果</th></tr></thead><tbody>` +
+    V.groups.map(g=>`<tr><td>${g.first_date.slice(5)}</td><td>${esc(g.house.split('·')[1]||g.house).replace('(TSM)','')}</td><td>${esc(g.item)}</td><td>${esc(g.event.split('：')[0])}</td>
+      <td><span class="pill ${actionClass(g.last_action)}">${esc(g.last_action)}</span></td><td class="num">${pct(g.pred_return)}</td>
+      <td class="num ${g.real_return>=0?'pos':'neg'}">${pct(g.real_return)}</td><td class="num">${gold(g.pred_target)}</td><td class="num">${gold(g.sell_median)}</td>
+      <td>${g.hit==null?'–':(g.hit>=0.5?'✓ 对':'✗ 错')}${g.hit!=null && g.hit>0 && g.hit<1? ` <span class="sub">(${Math.round(g.hit*100)}% 的天数)</span>`:''}</td></tr>`).join('') + '</tbody>';
+}
+renderValidation();
 function renderAll(){ renderIntra(); const rb=document.querySelector('#ranges button[data-r="24h"]'); if(rb) rb.textContent = TSM()? '近 48 小时' : '日内';
   renderOpps(); renderTimeline(); renderHeat(); renderItems(); selectItem(itemId); }
 renderAll();

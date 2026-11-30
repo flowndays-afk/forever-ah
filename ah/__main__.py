@@ -4,6 +4,8 @@
   tsm-import D  从存档目录 D（realm/<slug>/<epoch>.csv.gz, region/<region>/...）回填 TSM 历史
   tsm-find Q    在 TSM 数据里按名称搜物品 ID 和日均成交量
   rebuild       修改 watchlist 后，用已存的 TSM 数据重建分析表
+  record        把今天的建议存档到 data/predictions/（run 会自动做，每天一次）
+  validate      验证已到期的历史预测，打印准确度和偏差校正
   probe         （暴雪 API）列出 Forever 拍卖行和规则集，确认 config 里的路径/命名空间
   check-items   检查 watchlist 里每个物品 ID 在 Forever 中是否存在，并缓存名称
   report        生成 HTML 仪表盘
@@ -16,6 +18,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -28,7 +31,7 @@ from .db import connect
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m ah", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["probe", "check-items", "poll", "report", "run", "opps", "demo",
-                                        "tsm-import", "tsm-find", "rebuild"])
+                                        "tsm-import", "tsm-find", "rebuild", "record", "validate"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--region", help="tsm-import 时存档的区域（默认取 config [tsm].region）")
     ap.add_argument("--now", help="分析的“当前时间”，ISO 格式；默认为现在（回放历史数据时用）")
@@ -99,6 +102,19 @@ def main(argv=None):
         if src in ("blizzard", "both"):
             from .ingest import poll
             poll(s, con)
+    if a.command in ("record", "run"):
+        from . import validate
+        validate.record(con, s, now)
+    if a.command == "validate":
+        from . import validate
+        v = validate.summary(con, s, now)
+        print(f"已记录 {v['n_predictions']} 条，待验证 {v['n_pending']} 条，已验证 {v['n_groups']} 组")
+        if v["buy_hit_rate"] is not None:
+            print(f"买入建议命中率 {v['buy_hit_rate']:.0%}，预测平均收益 {v['buy_pred_return']:+.1%}，实际 {v['buy_real_return']:+.1%}，平均绝对误差 {v['mae']:.1%}")
+        for k in v["keys"]:
+            print(f"  {k['key']:32s} n={k['n']:3d} 预测 {k['pred_return']:+.1%} 实际 {k['real_return']:+.1%} "
+                  f"偏差 {math.exp(k['bias']) - 1:+.1%} → 校正 {math.exp(k['correction']) - 1:+.1%}")
+        return
     if a.command in ("report", "run"):
         print("仪表盘:", report.render(con, s, now, out))
     if a.command == "opps":
