@@ -42,11 +42,24 @@ def build_payload(con, settings: Settings, now: int) -> dict:
         cmap = A.correlation_map(con, settings, hid, now)
         per_house[str(hid)] = {"name": h["name"], "items": items, "cmap": cmap, "mode": mode,
                                "opps": A.opportunities(con, settings, hid, now)}
+    # cross-faction comparison (TSM houses of the same region)
+    compare = None
+    tsm_houses = [h for h in hs if str(h["name"]).endswith("(TSM)")]
+    if len(tsm_houses) >= 2:
+        cols = [{"id": h["house_id"], "name": h["name"].split("·")[1].replace("(TSM)", "").strip()} for h in tsm_houses]
+        rows = []
+        for w in settings.watchlist:
+            vals = [A.latest_price(con, h["house_id"], w.id, now) for h in tsm_houses]
+            if sum(v is not None for v in vals) >= 2:
+                ok = [v for v in vals if v]
+                rows.append({"id": w.id, "name": names.get(w.id, w.name), "prices": vals, "gap": max(ok) / min(ok) - 1,
+                             "cheapest": cols[vals.index(min(ok))]["name"]})
+        compare = {"cols": cols, "rows": sorted(rows, key=lambda r: -r["gap"])}
     today = dt.datetime.fromtimestamp(now, dt.timezone.utc).date()
     evs = [e.to_dict() for e in load_events(settings)
            if today - dt.timedelta(days=30) <= e.end and e.start <= today + dt.timedelta(days=45)]
     return {"now": now, "houses": [{"id": h["house_id"], "name": h["name"]} for h in hs],
-            "default_house": A.default_house(con), "per_house": per_house, "events": evs,
+            "default_house": A.default_house(con), "per_house": per_house, "events": evs, "compare": compare,
             "ah_cut": settings.pricing.get("ah_cut", 0.05),
             "tz_offset": settings.raw.get("report", {}).get("tz_offset_hours", 1)}
 
@@ -117,6 +130,10 @@ svg text{fill:var(--text-secondary);font-size:11px}
   <div class="card" style="margin-top:12px"><table id="opps"></table>
     <div class="note">事件时常态价：价格在下跌的物品，按最近两周的稳健趋势（Theil–Sen）外推到卖出时点，趋势按 7 天衰减；价格在上涨的物品不外推，因为上涨可能已经是事件前的提前反应。目标卖价 = 事件时常态价 ×（1 + 预期涨幅）。净收益 = 目标卖价 ×（1 − 拍卖行手续费）÷ 当前价 − 1。预期涨幅的来源：同类事件已有历史数据时用实测值，没有时用 events.toml 里的先验假设（置信度会相应打折）。建议数量 ≤ 日均成交 × 卖出天数 × 20%，避免自己把价格砸下来。以上只是统计信号，不构成保证。</div>
   </div>
+
+  <div id="cmpWrap" style="display:none"><h2>阵营对比（最新价格）</h2>
+  <div class="card"><table id="cmp"></table>
+    <div class="note">同一物品在不同阵营拍卖行的最新价格（TSM recent），按差距从大到小排列。要利用价差，需要你在便宜的一边有角色，并有办法把物品转到另一边。</div></div></div>
 
   <h2>事件日历（前后 30–45 天）</h2>
   <div class="card" id="timeline"></div>
@@ -366,6 +383,14 @@ $('#ranges').querySelectorAll('button').forEach(b=>b.onclick=()=>{ range=b.datas
 $('#q').oninput = renderItems;
 addEventListener('resize', ()=>selectItem(itemId));
 
+function renderCompare(){
+  const C = D.compare; if(!C || !C.rows.length) return;
+  $('#cmpWrap').style.display='';
+  $('#cmp').innerHTML = `<thead><tr><th>物品</th>${C.cols.map(c=>`<th class="num">${esc(c.name)}</th>`).join('')}<th class="num">差距</th><th>便宜的一边</th></tr></thead><tbody>` +
+    C.rows.map(r=>`<tr><td>${esc(r.name)}</td>${r.prices.map((p,i)=>`<td class="num" style="${C.cols[i].name===r.cheapest?'font-weight:600':''}">${gold(p)}</td>`).join('')}
+      <td class="num ${r.gap>=0.2?'pos':''}">${pct(r.gap)}</td><td>${esc(r.cheapest)}</td></tr>`).join('') + '</tbody>';
+}
+renderCompare();
 function renderAll(){ const rb=document.querySelector('#ranges button[data-r="24h"]'); if(rb) rb.textContent = TSM()? '近 48 小时' : '日内';
   renderOpps(); renderTimeline(); renderHeat(); renderItems(); selectItem(itemId); }
 renderAll();
