@@ -227,6 +227,16 @@ def opportunities(con, settings: Settings, house: int, now: int) -> list[dict]:
         recent_normal = [d["price"] for d in normal if d["date"] > today - dt.timedelta(days=14)]
         pool = recent_normal if len(recent_normal) >= 5 else [d["price"] for d in normal]
         base = statistics.median(pool if len(pool) >= 5 else [d["price"] for d in days])
+        if len(days) < 5:
+            # not enough own history yet (e.g. first days of collection): fall back to TSM's own long-run
+            # average (`historical`, stored in median_ask for TSM houses) as the "normal" level
+            # min(marketValue, historical): for a falling item the older average is inflated by launch prices,
+            # for a rising one marketValue may already contain the pre-event run-up
+            hist_rows = [min(r[0], r[1]) for r in con.execute(
+                "SELECT median_ask, market_ask FROM item_hourly WHERE house_id=? AND item_id=? AND price_src LIKE 'tsm%' "
+                "ORDER BY ts DESC LIMIT 3", (house, w.id)) if r[0] and r[1]]
+            if hist_rows:
+                base = statistics.median(hist_rows)
         # trend over the last 14 normal days (robust). New-game economies deflate fast; a falling trend
         # is projected forward (decaying), a rising one is NOT (it may already be the event run-up).
         tr = [d for d in normal if d["date"] > today - dt.timedelta(days=14)]
