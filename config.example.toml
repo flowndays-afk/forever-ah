@@ -55,4 +55,5 @@ max_volume_share = 0.2        # 建议囤货量不超过日均成交量 × 卖�
 
 [report]
 out_path = "out/dashboard.html"
+default_house_contains = "alliance"   # 仪表盘默认显示的拍卖行（名称包含这个词）
 tz_offset_hours = 1           # 日内时段规律按当地时间统计（瑞士冬令时 +1，夏令时改 +2）

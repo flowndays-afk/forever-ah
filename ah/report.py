@@ -59,7 +59,8 @@ def build_payload(con, settings: Settings, now: int) -> dict:
     evs = [e.to_dict() for e in load_events(settings)
            if today - dt.timedelta(days=30) <= e.end and e.start <= today + dt.timedelta(days=45)]
     return {"now": now, "houses": [{"id": h["house_id"], "name": h["name"]} for h in hs],
-            "default_house": A.default_house(con), "per_house": per_house, "events": evs, "compare": compare,
+            "default_house": next((h["house_id"] for h in hs if settings.raw.get("report", {}).get("default_house_contains", "\0")
+                                   in str(h["name"]).lower()), A.default_house(con)), "per_house": per_house, "events": evs, "compare": compare,
             "ah_cut": settings.pricing.get("ah_cut", 0.05),
             "tz_offset": settings.raw.get("report", {}).get("tz_offset_hours", 1)}
 
