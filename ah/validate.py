@@ -56,11 +56,15 @@ def record(con, settings: Settings, now: int, log=print) -> int:
     from . import analysis as A
     day = dt.datetime.fromtimestamp(now, dt.timezone.utc).date()
     path = _dir(settings) / f"{day.isoformat()}.jsonl"
-    done = {r["house_id"] for r in load(settings) if r["date"] == day.isoformat()}
+    existing = [r for r in load(settings) if r["date"] == day.isoformat()]
+    done = {r["house_id"] for r in existing if r.get("kind") != "us_lead"}
+    primary = settings.raw.get("tsm", {}).get("region", "eu").upper()
     rows = []
     for h in A.houses(con):
         if h["house_id"] in done or not h["n"]:
             continue
+        if str(h["name"]).endswith("(TSM)") and not str(h["name"]).startswith(primary + " "):
+            continue  # reference (US) houses: data only, no recommendations
         for o in A.opportunities(con, settings, h["house_id"], now):
             if not o.get("event_id"):
                 continue
@@ -71,6 +75,20 @@ def record(con, settings: Settings, now: int, log=print) -> int:
                 "price_now": o["price_now"], "buy_limit": o["buy_limit"], "target": o["target"],
                 "baseline": o["baseline_30d"], "expected_move": o["expected_move"], "expected_src": o["expected_src"],
                 "net_return": o["net_return"], "sell_window": o["sell_window"], "confidence": o["confidence"]})
+    # lead-lag signals: once a day, after the US evening (see leadlag.REF_HOUR_UTC)
+    from . import leadlag
+    hour = dt.datetime.fromtimestamp(now, dt.timezone.utc).hour
+    if hour >= leadlag.REF_HOUR_UTC and not any(r.get("kind") == "us_lead" for r in existing):
+        sig = leadlag.signals(con, settings, now)
+        if any(h["rows"] for h in sig["houses"].values()) or sig["houses"]:
+            names = {h["house_id"]: h["name"] for h in A.houses(con)}
+            for o in leadlag.as_predictions(sig, now):
+                rows.append({"made_at": now, "date": day.isoformat(), "house": names.get(o["house_id"], ""),
+                             **{k: o[k] for k in ("house_id", "item_id", "item", "event_id", "event", "kind", "tag",
+                                                  "action", "phase", "price_now", "buy_limit", "target",
+                                                  "expected_move", "expected_src", "net_return", "sell_window",
+                                                  "confidence")},
+                             "baseline": None})
     if rows:
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "a", encoding="utf-8") as f:
@@ -102,6 +120,13 @@ def evaluate(con, settings: Settings, now: int) -> list[dict]:
         key = (p["house_id"], p["item_id"], p["sell_window"][0], p["sell_window"][1])
         if key not in cache:
             cache[key] = [r["price"] for r in A.hourly(con, p["house_id"], p["item_id"], _ts(a), _ts(b) + DAY - 1) if r["price"]]
+            if not cache[key]:  # items outside the watchlist (lead-lag signals): read TSM rows directly
+                from .leadlag import _series
+                from .tsm import slug_for_house
+                slug = slug_for_house(con, p["house_id"])
+                if slug:
+                    s = _series(con, slug, _ts(a), _ts(b) + DAY - 1).get(p["item_id"])
+                    cache[key] = list(s[1]) if s else []
         prices = cache[key]
         if len(prices) < 2:
             out.append({**p, "status": "缺数据"})

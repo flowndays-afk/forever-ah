@@ -165,8 +165,22 @@ def _save_raw(settings: Settings, sub: str, ts: int, text: str) -> None:
 
 def poll(settings: Settings, con, log=print) -> None:
     cfg = settings.raw.get("tsm", {})
-    region = cfg.get("region", "eu")
-    for slug in cfg.get("realms", ["normal-alliance"]):
+    _poll_region(settings, con, cfg.get("region", "eu"), cfg.get("realms", ["normal-alliance"]), log)
+    ref = cfg.get("reference_region")
+    if ref:  # US data for the lead-lag (时间差) analysis
+        _poll_region(settings, con, ref, cfg.get("reference_realms", cfg.get("realms", [])), log)
+
+
+def slug_for_house(con, house_id: int) -> str | None:
+    for (s,) in con.execute("SELECT DISTINCT slug FROM tsm_realm"):
+        region, slug = s.split("/", 1)
+        if house_id_for(region, slug) == house_id:
+            return s
+    return None
+
+
+def _poll_region(settings: Settings, con, region: str, realms: list[str], log) -> None:
+    for slug in realms:
         text = fetch(f"/forever/{region}/realm/{slug}/items.csv")
         ts = ingest_realm_csv(con, settings, region, slug, text)
         if ts:

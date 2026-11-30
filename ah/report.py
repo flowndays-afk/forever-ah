@@ -60,6 +60,11 @@ def build_payload(con, settings: Settings, now: int) -> dict:
                 rows.append({"id": w.id, "name": names.get(w.id, w.name), "prices": vals, "gap": max(ok) / min(ok) - 1,
                              "cheapest": cols[vals.index(min(ok))]["name"]})
         compare = {"cols": cols, "rows": sorted(rows, key=lambda r: -r["gap"])}
+    from . import leadlag as L
+    try:
+        lead = L.signals(con, settings, now)
+    except Exception as e:  # never let an analysis module break the dashboard
+        lead = {"error": str(e), "houses": {}, "model": None}
     from . import validate as V
     val = V.summary(con, settings, now)
     val["groups"] = val["groups"][:80]
@@ -69,7 +74,9 @@ def build_payload(con, settings: Settings, now: int) -> dict:
            if today - dt.timedelta(days=30) <= e.end and e.start <= today + dt.timedelta(days=45)]
     return {"now": now, "houses": [{"id": h["house_id"], "name": h["name"]} for h in hs],
             "default_house": next((h["house_id"] for h in hs if settings.raw.get("report", {}).get("default_house_contains", "\0")
-                                   in str(h["name"]).lower()), A.default_house(con)), "per_house": per_house, "events": evs, "compare": compare, "validation": val,
+                                   in str(h["name"]).lower() and str(h["name"]).lower().startswith(
+                                       settings.raw.get("tsm", {}).get("region", "eu") + " ")), A.default_house(con)), "per_house": per_house, "events": evs, "compare": compare, "validation": val, "lead": lead,
+            "ref_region": settings.raw.get("tsm", {}).get("reference_region"),
             "ah_cut": settings.pricing.get("ah_cut", 0.05),
             "tz_offset": settings.raw.get("report", {}).get("tz_offset_hours", 1)}
 
@@ -148,6 +155,11 @@ svg text{fill:var(--text-secondary);font-size:11px}
   <div id="intraWrap" style="display:none"><h2>日内价差（白天买 → 晚上卖，或反过来）</h2>
   <div class="card"><div id="intraMsg" class="sub" style="margin-bottom:8px"></div><table id="intra"></table>
     <div class="note">对每个走量大的物品（全区日售 ≥ 100，单价 ≥ 10s），逐天比较当地白天和晚上的 TSM 最新扫描价，取每天价差的中位数。“稳定”= 扣掉 5% 手续费后仍赚钱、至少 3/4 的天数方向一致、并且至少有 10 天数据。同时比较几百个物品，难免有几个只是巧合；单价低的物品，就算比例高，绝对金额也很小。</div></div></div>
+
+  <div id="leadWrap" style="display:none"><h2>美服领先信号（时间差）</h2>
+  <div class="tiles" id="leadTiles"></div>
+  <div class="card" style="margin-top:12px"><div id="leadMsg" class="sub" style="margin-bottom:8px"></div><table id="lead"></table>
+    <div class="note">新内容和每周重置在全球同时上线：欧洲是深夜，美国是下午，美服玩家先玩一整晚，价格往往先动。差距 = 美服过去 24 小时涨跌 − 欧服过去 24 小时涨跌；预测 = β × 差距，即欧服接下来 24 小时可能补上的部分。β 用我们自己的历史数据拟合（所有物品合并做最小二乘），数据少时向先验 0.5 收缩。每天欧洲早上 8 点后，信号会记入预测日志，第二天自动验证。</div></div></div>
 
   <h2>预测验证</h2>
   <div class="tiles" id="valTiles"></div>
@@ -453,7 +465,32 @@ function renderValidation(){
       <td>${g.hit==null?'–':(g.hit>=0.5?'✓ 对':'✗ 错')}${g.hit!=null && g.hit>0 && g.hit<1? ` <span class="sub">(${Math.round(g.hit*100)}% 的天数)</span>`:''}</td></tr>`).join('') + '</tbody>';
 }
 renderValidation();
-function renderAll(){ renderIntra(); const rb=document.querySelector('#ranges button[data-r="24h"]'); if(rb) rb.textContent = TSM()? '近 48 小时' : '日内';
+function renderLead(){
+  const L = D.lead; if(!L || !D.ref_region){ $('#leadWrap').style.display='none'; return; }
+  const h = L.houses && L.houses[house];
+  const eu = (H().name||'');
+  $('#leadWrap').style.display='';
+  const M = L.model || {};
+  const bt = M.backtest;
+  $('#leadTiles').innerHTML = [
+    ['β（欧服补上美服差距的比例）', M.beta==null?'–': M.beta.toFixed(2) + `<div class="k">${M.n? `${M.n} 个历史样本，实测 ${M.beta_hat==null?'–':M.beta_hat.toFixed(2)}`:'还没有历史样本，用先验 0.5'}</div>`],
+    ['历史回测：方向命中', bt? `${Math.round(bt.direction_hit*100)}%<div class="k">${bt.n} 次差距 ≥10% 的信号</div>`:'–'],
+    ['相关系数', M.corr==null?'–':M.corr.toFixed(2)],
+    ['偏差校正', L.bias_correction? pct(Math.exp(L.bias_correction)-1):'–'],
+  ].map(([k,v])=>`<div class="card tile"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+  if(L.error){ $('#leadMsg').textContent = '计算出错：' + L.error; $('#lead').innerHTML=''; return; }
+  if(!h){ $('#leadMsg').textContent = (/\(TSM\)$/.test(eu) && eu.startsWith(D.ref_region.toUpperCase()))
+      ? '这是美服（参考）拍卖行，信号显示在对应的欧服拍卖行下。'
+      : '美服数据还不够：需要美服和欧服同一规则集、同一阵营各有至少 24 小时的数据，才能开始计算。'; $('#lead').innerHTML=''; return; }
+  const age = t => t? Math.round((NOW-t)/3600)+' 小时前' : '–';
+  $('#leadMsg').textContent = `欧服 ${h.slug} ↔ 美服 ${h.slug}。数据新鲜度：美服 ${age(h.us_last)}，欧服 ${age(h.eu_last)}。当前有 ${h.n_signals} 个预测幅度 ≥8% 的信号（下表最多列 40 个）。`;
+  $('#lead').innerHTML = h.rows.length? `<thead><tr><th>物品</th><th>建议</th><th class="num">美服 24h</th><th class="num">欧服 24h</th><th class="num">差距</th><th class="num">预测欧服明天</th><th class="num">扣费后</th><th class="num">欧服现价</th><th class="num">目标价</th><th class="num">估计日成交</th></tr></thead><tbody>` +
+    h.rows.map(r=>`<tr><td>${esc(r.name)}</td><td><span class="pill ${r.pred>0?'a-buy':'a-sell'}">${esc(r.action)}</span></td>
+      <td class="num">${pct(r.us_change)}</td><td class="num">${pct(r.eu_change)}</td><td class="num">${pct(Math.exp(r.gap)-1)}</td>
+      <td class="num ${r.pred>0?'pos':'neg'}">${pct(r.pred,1)}</td><td class="num">${pct(r.net,1)}</td><td class="num">${gold(r.eu_price)}</td><td class="num">${gold(r.target)}</td><td class="num">${Math.round(r.daily_volume)}</td></tr>`).join('') + '</tbody>'
+    : '<tr><td class="sub">目前没有超过阈值的信号</td></tr>';
+}
+function renderAll(){ renderLead(); renderIntra(); const rb=document.querySelector('#ranges button[data-r="24h"]'); if(rb) rb.textContent = TSM()? '近 48 小时' : '日内';
   renderOpps(); renderTimeline(); renderHeat(); renderItems(); selectItem(itemId); }
 renderAll();
 </script>

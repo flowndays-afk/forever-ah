@@ -12,6 +12,9 @@ region = "eu"
 # 拍卖行 = 规则集-阵营。Normal 是 PvE 规则集；PvP 规则集是 pvp-alliance / pvp-horde
 # （已确认存在：normal-alliance, pvp-alliance, pvp-horde）。仪表盘里可以切换。
 realms = ["pvp-alliance", "pvp-horde"]
+# 时间差分析的参考区域：同时采集美服同名拍卖行，用美服先动的价格预测欧服第二天（留空则关闭）
+reference_region = "us"
+reference_realms = ["pvp-alliance", "pvp-horde"]
 # TSM 只给全区（所有规则集+阵营）的日均售出；乘以这个比例粗略估计你这个拍卖行的成交量
 volume_share = 0.25
 # recent 偏离 TSM 市场价超过这个倍数时，视为个别异常挂单造成的尖刺，改用市场价

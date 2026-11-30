@@ -144,6 +144,14 @@ def get_intraday_spreads(house_id: int | None = None, only_stable: bool = True) 
 
 
 @mcp.tool()
+def get_us_lead_signals() -> dict:
+    """US→EU lead-lag: items whose US price moved in the last 24h but EU hasn't followed yet, with the fitted model."""
+    from ah import leadlag
+    con = _con()
+    return leadlag.signals(con, S, _now(con))
+
+
+@mcp.tool()
 def get_validation() -> dict:
     """How accurate past recommendations were (after their sell windows ended) and the bias corrections now applied."""
     from ah import validate

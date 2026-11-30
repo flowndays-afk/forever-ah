@@ -6,6 +6,7 @@
   rebuild       修改 watchlist 后，用已存的 TSM 数据重建分析表
   record        把今天的建议存档到 data/predictions/（run 会自动做，每天一次）
   validate      验证已到期的历史预测，打印准确度和偏差校正
+  leadlag       美服领先信号（时间差）：打印模型和当前信号
   probe         （暴雪 API）列出 Forever 拍卖行和规则集，确认 config 里的路径/命名空间
   check-items   检查 watchlist 里每个物品 ID 在 Forever 中是否存在，并缓存名称
   report        生成 HTML 仪表盘
@@ -31,7 +32,7 @@ from .db import connect
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m ah", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["probe", "check-items", "poll", "report", "run", "opps", "demo",
-                                        "tsm-import", "tsm-find", "rebuild", "record", "validate"])
+                                        "tsm-import", "tsm-find", "rebuild", "record", "validate", "leadlag"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--region", help="tsm-import 时存档的区域（默认取 config [tsm].region）")
     ap.add_argument("--now", help="分析的“当前时间”，ISO 格式；默认为现在（回放历史数据时用）")
@@ -105,6 +106,16 @@ def main(argv=None):
     if a.command in ("record", "run"):
         from . import validate
         validate.record(con, s, now)
+    if a.command == "leadlag":
+        from . import leadlag
+        sig = leadlag.signals(con, s, now)
+        m = sig["model"]
+        print(f"β={m['beta']:.2f}（先验 {m['prior_beta']}，样本 {m['n']}，实测 {m['beta_hat']}），相关 {m['corr']}，回测 {m['backtest']}")
+        for hid, h in sig["houses"].items():
+            print(f"== {h['slug']}  信号 {h['n_signals']} 个")
+            for r in h["rows"][:20]:
+                print(f"  {r['name'][:30]:30s} 美 {r['us_change']:+6.1%} 欧 {r['eu_change']:+6.1%} → 预测 {r['pred']:+6.1%} 扣费后 {r['net']:+6.1%}  {r['action']}")
+        return
     if a.command == "validate":
         from . import validate
         v = validate.summary(con, s, now)
