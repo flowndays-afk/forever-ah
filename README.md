@@ -18,7 +18,7 @@
 ## 快速开始（TSM 模式）
 
 ```bash
-cp config.example.toml config.toml      # 默认 source = "tsm", region = "eu", realms = ["normal-alliance"]
+cp config.example.toml config.toml      # 默认 source = "tsm", region = "eu", realms = ["pvp-alliance", "pvp-horde"]
 python3 -m ah run                       # 拉一次 + 生成 out/dashboard.html
 python3 -m ah opps                      # 在终端看投资机会
 python3 -m ah tsm-find Lotus            # 按名称找物品 ID，用于补充 watchlist.toml
