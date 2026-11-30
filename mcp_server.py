@@ -132,6 +132,18 @@ def get_opportunities(house_id: int | None = None, include_unprofitable: bool = 
 
 
 @mcp.tool()
+def get_intraday_spreads(house_id: int | None = None, only_stable: bool = True) -> dict:
+    """Items that are consistently cheaper in the local daytime than in the evening (or the reverse), TSM houses only."""
+    con = _con()
+    rc = S.raw.get("report", {})
+    r = A.intraday_spreads(con, house_id or A.default_house(con), _now(con), tz_offset_h=rc.get("tz_offset_hours", 1),
+                           day_hours=tuple(rc.get("day_hours", [8, 17])), eve_hours=tuple(rc.get("eve_hours", [18, 25])))
+    if only_stable:
+        r["rows"] = [x for x in r["rows"] if x["stable"]]
+    return r
+
+
+@mcp.tool()
 def poll_now() -> str:
     """Fetch fresh auction snapshots from Blizzard now (needs BLIZZARD_CLIENT_ID/SECRET)."""
     from ah.ingest import poll

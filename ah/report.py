@@ -39,8 +39,13 @@ def build_payload(con, settings: Settings, now: int) -> dict:
         prof = A.hour_profile(con, hid, [it["id"] for it in items], now, 30, tz)
         for it in items:
             it["profile"] = {str(k): [round(v[0], 4), v[1]] for k, v in prof.get(it["id"], {}).items()}
+        rc = settings.raw.get("report", {})
+        intra = A.intraday_spreads(con, hid, now, tz_offset_h=tz, cut=settings.pricing.get("ah_cut", 0.05),
+                                   day_hours=tuple(rc.get("day_hours", [8, 17])), eve_hours=tuple(rc.get("eve_hours", [18, 25])))
+        intra["total"], intra["stable_n"] = len(intra["rows"]), sum(r["stable"] for r in intra["rows"])
+        intra["rows"] = intra["rows"][:40]
         cmap = A.correlation_map(con, settings, hid, now)
-        per_house[str(hid)] = {"name": h["name"], "items": items, "cmap": cmap, "mode": mode,
+        per_house[str(hid)] = {"name": h["name"], "items": items, "cmap": cmap, "mode": mode, "intraday": intra,
                                "opps": A.opportunities(con, settings, hid, now)}
     # cross-faction comparison (TSM houses of the same region)
     compare = None
@@ -135,6 +140,10 @@ svg text{fill:var(--text-secondary);font-size:11px}
   <div id="cmpWrap" style="display:none"><h2>阵营对比（最新价格）</h2>
   <div class="card"><table id="cmp"></table>
     <div class="note">同一物品在不同阵营拍卖行的最新价格（TSM recent），按差距从大到小排列。要利用价差，需要你在便宜的一边有角色，并有办法把物品转到另一边。</div></div></div>
+
+  <div id="intraWrap" style="display:none"><h2>日内价差（白天买 → 晚上卖，或反过来）</h2>
+  <div class="card"><div id="intraMsg" class="sub" style="margin-bottom:8px"></div><table id="intra"></table>
+    <div class="note">对每个走量大的物品（全区日售 ≥ 100，单价 ≥ 10s），逐天比较当地白天和晚上的 TSM 最新扫描价，取每天价差的中位数。“稳定”= 扣掉 5% 手续费后仍赚钱、至少 3/4 的天数方向一致、并且至少有 10 天数据。同时比较几百个物品，难免有几个只是巧合；单价低的物品，就算比例高，绝对金额也很小。</div></div></div>
 
   <h2>事件日历（前后 30–45 天）</h2>
   <div class="card" id="timeline"></div>
@@ -392,7 +401,21 @@ function renderCompare(){
       <td class="num ${r.gap>=0.2?'pos':''}">${pct(r.gap)}</td><td>${esc(r.cheapest)}</td></tr>`).join('') + '</tbody>';
 }
 renderCompare();
-function renderAll(){ const rb=document.querySelector('#ranges button[data-r="24h"]'); if(rb) rb.textContent = TSM()? '近 48 小时' : '日内';
+function renderIntra(){
+  const I = H().intraday; if(!I || !TSM()){ $('#intraWrap').style.display='none'; return; }
+  $('#intraWrap').style.display='';
+  const hh = a => `${String(a[0]).padStart(2,'0')}–${String(a[1]%24).padStart(2,'0')} 点`;
+  if(I.available_days < (I.min_days||7) || !I.rows.length){
+    $('#intraMsg').textContent = `已有 ${I.available_days} 天的白天数据，至少需要 ${I.min_days||7} 天才能计算（大约两周后结果会比较可信）。白天 = 当地 ${hh(I.day_hours||[8,17])}，晚上 = ${hh(I.eve_hours||[18,25])}。`;
+    $('#intra').innerHTML=''; return; }
+  $('#intraMsg').textContent = `基于 ${I.available_days} 天数据，共比较 ${I.total} 个物品，其中 ${I.stable_n} 个“稳定”（下表列出前 ${I.rows.length} 个）。白天 = 当地 ${hh(I.day_hours)}，晚上 = ${hh(I.eve_hours)}。`;
+  $('#intra').innerHTML = `<thead><tr><th>物品</th><th>做法</th><th class="num">价差（中位）</th><th class="num">价差（平均）</th><th class="num">胜率</th><th class="num">天数</th><th class="num">扣费后</th><th class="num">市场价</th><th class="num">全区日售</th><th class="num">成交率</th><th></th></tr></thead><tbody>` +
+    I.rows.map(r=>`<tr><td>${esc(r.name)}</td><td>${r.direction==='day_to_eve'?'白天买 → 晚上卖':'晚上买 → 白天卖'}</td>
+      <td class="num">${pct(r.median,1)}</td><td class="num">${pct(r.mean,1)}</td><td class="num">${Math.round(r.win*100)}%</td><td class="num">${r.n}</td>
+      <td class="num ${r.net>0?'pos':'neg'}">${pct(r.net,1)}</td><td class="num">${gold(r.market_value)}</td><td class="num">${Math.round(r.sold_per_day)}</td><td class="num">${(r.sale_rate??0).toFixed(2)}</td>
+      <td>${r.stable?'<span class="pill a-buy">稳定</span>':''}</td></tr>`).join('') + '</tbody>';
+}
+function renderAll(){ renderIntra(); const rb=document.querySelector('#ranges button[data-r="24h"]'); if(rb) rb.textContent = TSM()? '近 48 小时' : '日内';
   renderOpps(); renderTimeline(); renderHeat(); renderItems(); selectItem(itemId); }
 renderAll();
 </script>

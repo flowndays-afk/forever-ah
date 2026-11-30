@@ -316,3 +316,63 @@ def opportunities(con, settings: Settings, house: int, now: int) -> list[dict]:
                             "confidence": 0.4, "score": ret * 0.4,
                             "profit_est": round((base * (1 - cut) - cur) * int(vol7 * 3))})
     return sorted(out, key=lambda o: -o["score"])
+
+
+# ---------------------------------------------------------------- intraday day/evening spreads (TSM houses)
+
+def intraday_spreads(con, house: int, now: int, tz_offset_h: int = 1, days: int = 30, min_days: int = 7,
+                     min_spd: float = 100, min_price: int = 1000, cut: float = 0.05,
+                     day_hours=(8, 17), eve_hours=(18, 25)) -> dict:
+    """For every liquid item in a TSM house: does it trade cheaper in the local daytime than in the
+    evening (or the reverse), consistently, by more than the AH cut?
+
+    day  = local [day_hours) ; evening = local [eve_hours) where 24/25 means past midnight (counted
+    to the previous day). Per day: log(median evening / median day). Reports mean, median, win rate.
+    """
+    from .tsm import house_id_for
+    region = _tsm_region_for(con, house)
+    if not region:
+        return {"available_days": 0, "rows": []}
+    slug = next((s for (s,) in con.execute("SELECT DISTINCT slug FROM tsm_realm")
+                 if s.startswith(region + "/") and house_id_for(region, s.split("/", 1)[1]) == house), None)
+    if not slug:
+        return {"available_days": 0, "rows": []}
+    reg = {r["item_id"]: r for r in con.execute(
+        "SELECT * FROM tsm_region WHERE region=? AND ts=(SELECT MAX(ts) FROM tsm_region WHERE region=?)", (region, region))}
+    names = dict(con.execute("SELECT item_id, name FROM tsm_items").fetchall())
+    since = now - days * DAY
+    by_item: dict[int, dict] = defaultdict(lambda: defaultdict(dict))
+    all_days = set()
+    for iid, ts, p in con.execute("SELECT item_id, ts, recent FROM tsm_realm WHERE slug=? AND ts BETWEEN ? AND ? AND recent > 0",
+                                  (slug, since, now)):
+        g = reg.get(iid)
+        if not g or (g["sold_per_day"] or 0) < min_spd or (g["market_value"] or 0) < min_price:
+            continue
+        local = dt.datetime.fromtimestamp(ts, dt.timezone.utc) + dt.timedelta(hours=tz_offset_h)
+        h, d = local.hour, local.date()
+        if day_hours[0] <= h < day_hours[1]:
+            by_item[iid][d].setdefault("day", []).append(p)
+            all_days.add(d)
+        elif eve_hours[0] <= h < min(24, eve_hours[1]):
+            by_item[iid][d].setdefault("eve", []).append(p)
+        elif h < eve_hours[1] - 24:
+            by_item[iid][d - dt.timedelta(days=1)].setdefault("eve", []).append(p)
+    rows = []
+    for iid, dd in by_item.items():
+        sp = [math.log(statistics.median(v["eve"]) / statistics.median(v["day"])) for v in dd.values() if "day" in v and "eve" in v]
+        if len(sp) < min_days:
+            continue
+        m, md = statistics.mean(sp), statistics.median(sp)
+        up = sum(x > 0 for x in sp) / len(sp)
+        direction = "day_to_eve" if md >= 0 else "eve_to_day"
+        gross = math.exp(abs(md)) - 1          # use the median: robust to one-off spikes
+        win = up if direction == "day_to_eve" else 1 - up
+        net = (1 + gross) * (1 - cut) - 1
+        g = reg[iid]
+        rows.append({"item_id": iid, "name": names.get(iid, str(iid)), "direction": direction, "median": gross,
+                     "mean": math.exp(m if direction == "day_to_eve" else -m) - 1, "win": win, "n": len(sp), "net": net,
+                     "market_value": g["market_value"], "sold_per_day": g["sold_per_day"], "sale_rate": g["sale_rate"],
+                     "stable": net > 0 and win >= 0.75 and len(sp) >= 10})
+    rows.sort(key=lambda r: (-r["stable"], -r["net"] * r["win"]))
+    return {"available_days": len(all_days), "min_days": min_days, "rows": rows,
+            "day_hours": list(day_hours), "eve_hours": list(eve_hours)}
