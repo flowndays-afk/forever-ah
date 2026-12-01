@@ -261,3 +261,50 @@ tags = ["raid_food"]
 id = 250070
 name = "Bear Bruscitti"
 tags = ["raid_food"]
+
+# 2026-12-01 补充：Forever 制造版 T 装的辅料（主料 Malleable Essence of Nature 只能分解新团本装备获得）和附魔材料
+
+[[item]]
+id = 14342
+name = "Mooncloth"
+tags = ["tier_craft"]
+
+[[item]]
+id = 14048
+name = "Bolt of Runecloth"
+tags = ["tier_craft"]
+
+[[item]]
+id = 251290
+name = "Legionite Bar"
+tags = ["tier_craft"]
+
+[[item]]
+id = 251291
+name = "Heavy Thorium Bar"
+tags = ["tier_craft"]
+
+[[item]]
+id = 16204
+name = "Illusion Dust"
+tags = ["tier_craft", "enchanting_mats"]
+
+[[item]]
+id = 16203
+name = "Greater Eternal Essence"
+tags = ["tier_craft", "enchanting_mats"]
+
+[[item]]
+id = 20725
+name = "Nexus Crystal"
+tags = ["tier_craft", "enchanting_mats"]
+
+[[item]]
+id = 14344
+name = "Large Brilliant Shard"
+tags = ["enchanting_mats"]
+
+[[item]]
+id = 12800
+name = "Azerothian Diamond"
+tags = ["tier_craft"]

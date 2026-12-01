@@ -112,3 +112,16 @@ direction = "up"
 prior_pct = 0.15
 lead_days = 5
 lag_days = 7
+
+# 制造版 T 装：主料只能在团本开放后分解获得，所以辅料需求会在开团后几周内逐步出现（滞后更长）
+[impact.raid_unlock.tier_craft]
+direction = "up"
+prior_pct = 0.15
+lead_days = 2
+lag_days = 21
+
+[impact.raid_unlock.enchanting_mats]
+direction = "up"
+prior_pct = 0.10
+lead_days = 7
+lag_days = 7
