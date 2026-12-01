@@ -174,3 +174,90 @@ tags = ["fire_resist", "crafting_mats"]
 id = 7078
 name = "Essence of Fire"
 tags = ["fire_resist", "crafting_mats"]
+
+# 2026-12-01 补充：开团准备相关（Natural 系列合剂草药、火抗、新药剂、280+ 食物）
+
+[[item]]
+id = 248822
+name = "Death Lotus"
+tags = ["raid_flasks", "herbs"]
+
+[[item]]
+id = 248821
+name = "Demonsage"
+tags = ["raid_flasks", "herbs"]
+
+[[item]]
+id = 248823
+name = "Marefoil"
+tags = ["raid_flasks", "herbs"]
+
+[[item]]
+id = 13464
+name = "Golden Sansam"
+tags = ["raid_flasks", "herbs"]
+
+[[item]]
+id = 13467
+name = "Icecap"
+tags = ["raid_flasks", "herbs"]
+
+[[item]]
+id = 4402
+name = "Small Flame Sac"
+tags = ["fire_resist"]
+
+[[item]]
+id = 13513
+name = "Flask of Chromatic Resistance"
+tags = ["fire_resist", "raid_flasks"]
+
+[[item]]
+id = 7077
+name = "Heart of Fire"
+tags = ["fire_resist", "crafting_mats"]
+
+[[item]]
+id = 250337
+name = "Elixir of the Owl"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 250329
+name = "Elixir of the Phalanx"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 250937
+name = "Major Spellblasting Potion"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 20750
+name = "Wizard Oil"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 3387
+name = "Limited Invulnerability Potion"
+tags = ["raid_consumables"]
+
+[[item]]
+id = 249870
+name = "Sage's Tea"
+tags = ["raid_food"]
+
+[[item]]
+id = 250069
+name = "Flank au Poivre"
+tags = ["raid_food"]
+
+[[item]]
+id = 250081
+name = "Clam Linguine"
+tags = ["raid_food"]
+
+[[item]]
+id = 250070
+name = "Bear Bruscitti"
+tags = ["raid_food"]

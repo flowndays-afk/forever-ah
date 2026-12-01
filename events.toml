@@ -106,3 +106,9 @@ direction = "up"
 prior_pct = 0.10
 lead_days = 2
 lag_days = 2
+
+[impact.raid_unlock.raid_food]
+direction = "up"
+prior_pct = 0.15
+lead_days = 5
+lag_days = 7
